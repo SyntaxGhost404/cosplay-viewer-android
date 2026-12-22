@@ -1,0 +1,179 @@
+name: Android
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      check_source:
+        description: Verify live source access and downloads on the emulator
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
+      - name: Generate offline video
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get -qq update
+            sudo apt-get -qq install -y --no-install-recommends ffmpeg
+          fi
+          bash ci/media.sh
+      - name: Compile and run unit tests
+        run: |
+          ./gradlew --console=plain --continue :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+          mkdir -p build/install
+          cp app/build/outputs/apk/debug/app-debug.apk build/install/Cosplay-Debug.apk
+          sha256sum build/install/Cosplay-Debug.apk
+      - name: Save debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/install/Cosplay-Debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+      - name: Enable the Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise Android on a virtual phone
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
+          ram-size: 3072M
+          disable-animations: true
+          script: CHECK_SOURCE=${{ inputs.check_source || false }} bash ci/device.sh
+      - name: Review emulator captures
+        if: always() && hashFiles('build/screens/*.png') != ''
+        run: |
+          python3 -c "import PIL" 2>/dev/null || python3 -m pip install --user pillow
+          python3 ci/previews.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-device-evidence
+          path: |
+            build/screens
+            build/instrumentation.txt
+            build/source.txt
+            build/wide.txt
+            app/build/reports/tests
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - name: Assemble and sign the optimized APK
+        run: |
+          ./gradlew --console=plain :app:assembleRelease
+          bash ci/sign.sh
+      - name: Save optimized APK
+        uses: actions/upload-artifact@v7
+        with:
+          path: build/release/Cosplay.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 90
+      - name: Check Android lint
+        run: ./gradlew --console=plain :app:lintDebug
+
+      - name: Review Android lint results
+        if: always()
+        run: |
+          if [[ -e app/build/reports/lint-results-debug.txt ]]; then
+            grep -E 'Error:|Warning:' app/build/reports/lint-results-debug.txt | head -100 || true
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-lint
+          path: app/build/reports/lint-results-debug.*
+          if-no-files-found: ignore
+          retention-days: 14
+
+  installation:
+    runs-on: ubuntu-24.04
+    needs: [build, release]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.release.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: "26"
+            target: google_apis
+          - api: "37.2"
+            target: aosp_atd
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: Cosplay.apk
+          path: build/release/
+      - uses: actions/download-artifact@v8
+        with:
+          name: Cosplay-Debug.apk
+          path: build/release/
+      - name: Check package signatures
+        working-directory: build/release
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$tools/apksigner" verify --verbose Cosplay.apk
+          "$tools/apksigner" verify --verbose Cosplay-Debug.apk
+          sha256sum *.apk
+      - name: Enable the Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Check signed installs and launcher intents
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
+          disk-size: 8192M
+          ram-size: 3072M
+          disable-animations: true
+          script: bash ci/installed.sh

@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Cosplay</string>
+    <color name="paper">#B5F59E</color>
+    <style name="Theme.Cosplay" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorAccent">#B5F59E</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>
