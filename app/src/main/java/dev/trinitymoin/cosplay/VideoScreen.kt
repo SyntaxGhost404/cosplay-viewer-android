@@ -283,13 +283,13 @@ internal fun VideoScreen(
                 }
                 Action(if (copy == true) "Link copied" else "Copy stream link", Modifier.fillMaxWidth(),
                     if (copy == true) Art.Check else Art.Copy) {
-                    copy = context.copyLink(url)
+                    copy = context.copyLink(MediaTransport.external(url))
                     if (copy == false) { more = false; manual = true }
                 }
             }
         }
     }
-    if (manual) ManualLink(url) { manual = false }
+    if (manual) ManualLink(MediaTransport.external(url)) { manual = false }
 }
 
 internal fun timeLabel(ms: Long): String {

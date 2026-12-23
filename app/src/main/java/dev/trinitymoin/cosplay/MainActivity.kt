@@ -112,7 +112,7 @@ fun Context.copyLink(url: String): Boolean = runCatching {
 }.getOrDefault(false)
 
 fun Context.openOriginal(url: String): Boolean = runCatching {
-    startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+    startActivity(Intent(Intent.ACTION_VIEW, MediaTransport.external(url).toUri()))
     true
 }.getOrDefault(false)
 

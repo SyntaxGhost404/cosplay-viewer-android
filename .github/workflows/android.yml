@@ -14,7 +14,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -32,6 +32,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           cache-read-only: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Test Android Worker
+        run: node --test worker/worker.test.mjs
       - name: Generate offline video
         run: |
           if ! command -v ffmpeg >/dev/null; then
@@ -87,6 +92,7 @@ jobs:
           retention-days: 14
 
   release:
+    if: github.event_name != 'workflow_dispatch' || !inputs.check_source
     runs-on: ubuntu-24.04
     timeout-minutes: 22
     steps:

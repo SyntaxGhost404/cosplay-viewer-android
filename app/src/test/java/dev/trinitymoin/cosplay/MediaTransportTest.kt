@@ -16,22 +16,34 @@ class MediaTransportTest {
         for ((url, type) in sites) {
             val request = Request.Builder().url(url).header("Range", "bytes=120-256")
                 .header("Authorization", "test").header("Cookie", "test=123").build()
-            val actual = MediaTransport.headers(request)
-            assertEquals(url, actual.url.toString())
+            val actual = MediaTransport.routed(request)
+            assertEquals("$ANDROID_SERVICE/v1/" + url.removePrefix("https://"), actual.url.toString())
+            assertEquals(actual.url.toString(), MediaTransport.external(url))
             assertNull(actual.header("Authorization"))
             assertNull(actual.header("Cookie"))
             assertEquals(MediaTransport.identity, actual.header("User-Agent"))
-            assertEquals("$ORIGIN/", actual.header("Referer"))
+            assertNull(actual.header("Referer"))
             assertTrue(actual.header("Accept")!!.startsWith(type))
             assertEquals("bytes=120-256", actual.header("Range"))
         }
     }
+    @Test fun aNetworkFailureNeverFallsBackToTheSource() {
+        val original = "https://video17.videos-uploader.com/video/2026/1212/ABC/1.ts"
+        val destinations = mutableListOf<String>()
+        val client = MediaTransport.client.newBuilder().addInterceptor { chain ->
+            destinations.add(chain.request().url.toString())
+            throw IOException("Worker unavailable")
+        }.build()
+        assertThrows(IOException::class.java) { client.newCall(Request.Builder().url(original).build()).execute() }
+        assertEquals(listOf("$ANDROID_SERVICE/v1/" + original.removePrefix("https://")), destinations)
+    }
+
     @Test fun rejectsForeignMediaAndUnsafePlaylistChildren() {
         for (url in listOf(ORIGIN, "https://static15.hentai-cosplay-xxx.com.example.org/",
             "https://video17.videos-uploader.com:8080/", "http://static03.videos-uploader.com",
             "https://user@video17.videos-uploader.com/segment.ts", "http://127.0.0.1/")) {
             val request = Request.Builder().url(url).build()
-            assertThrows(IOException::class.java) { MediaTransport.headers(request) }
+            assertThrows(IOException::class.java) { MediaTransport.routed(request) }
         }
     }
 }

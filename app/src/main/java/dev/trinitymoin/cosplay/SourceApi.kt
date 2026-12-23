@@ -20,6 +20,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 
+internal const val CATALOG_SERVICE = "$ANDROID_SERVICE/v2/pages"
 internal const val MAX_PAGE = 5000
 private const val MAX_HTML_BYTES = 8L * 1024 * 1024
 
@@ -56,10 +57,10 @@ internal fun endpoint(listing: Listing, page: Int): HttpUrl {
     return path.addPathSegment("").build()
 }
 
-internal class SourceApi(private val client: OkHttpClient) : ViewerApi {
+internal class SourceApi(client: OkHttpClient) : ViewerApi {
+    private val client = client.newBuilder().followRedirects(false).build()
     constructor(context: Context) : this(OkHttpClient.Builder()
         .cache(Cache(context.cacheDir.resolve("source"), 12L * 1024 * 1024))
-        .followRedirects(false)
         .connectTimeout(9, TimeUnit.SECONDS)
         .readTimeout(18, TimeUnit.SECONDS)
         .callTimeout(22, TimeUnit.SECONDS)
@@ -101,7 +102,9 @@ internal class SourceApi(private val client: OkHttpClient) : ViewerApi {
     private data class Result(val html: String? = null, val location: String? = null)
 
     private suspend fun fetch(url: HttpUrl, refresh: Boolean): Result = suspendCancellableCoroutine { result ->
-        val request = Request.Builder().url(url)
+        // The source address is only a parser identifier. The Worker owns
+        // upstream connections, even during refreshes and redirects.
+        val request = Request.Builder().url(CATALOG_SERVICE + url.encodedPath)
             .header("User-Agent", MediaTransport.identity)
             .header("Accept", "text/html,application/xhtml+xml")
             .header("Accept-Language", "en-US,en;q=0.8")

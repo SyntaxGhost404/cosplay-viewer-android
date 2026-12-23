@@ -77,7 +77,7 @@ fun PhotoViewer(album: Key, photos: List<String>, index: Int, revision: Int, onP
                     enabled = !pager.isScrollInProgress, plate = Panel.copy(alpha = .85f))
                 Tool(Art.External, "Open original", plate = Panel.copy(alpha = .85f)) {
                     val url = photos[pager.currentPage]
-                    if (!context.openOriginal(url)) manual = url
+                    if (!context.openOriginal(url)) manual = MediaTransport.external(url)
                 }
             }
         }

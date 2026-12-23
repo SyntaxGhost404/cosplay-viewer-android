@@ -32,8 +32,8 @@ class SourceApiTest {
     @Test fun albumAndDateUseSeparateDocumentsAndRefreshHonorsCacheControls() = runBlocking {
         val source = api {
             when (it.url.toString()) {
-                album.detailUrl -> it.reply(html = "<amp-story><amp-img src='$photo'></amp-img></amp-story>")
-                album.link -> it.reply(html = """
+                "$CATALOG_SERVICE/story/test/" -> it.reply(html = "<amp-story><amp-img src='$photo'></amp-img></amp-story>")
+                "$CATALOG_SERVICE/image/test/" -> it.reply(html = """
                     <script type="application/ld+json">
                     {"@type":"BlogPosting","url":"${album.link}","datePublished":"2026-01-02T01:02:03Z"}
                     </script>
@@ -44,6 +44,7 @@ class SourceApiTest {
         assertEquals(listOf(photo), source.detail(album).photos)
         assertEquals(LocalDate.of(2026, 1, 2), source.date(album, refresh = true))
         assertEquals(2, requests.size)
+        assertTrue(requests.all { it.url.toString().startsWith("$ANDROID_SERVICE/v2/pages/") })
         assertFalse(requests.first().cacheControl.noCache)
         assertTrue(requests.last().cacheControl.noCache)
         assertEquals(MediaTransport.identity, requests.first().header("User-Agent"))
@@ -70,7 +71,7 @@ class SourceApiTest {
 
     @Test fun sameOriginRedirectsAreBoundedAndHostChangesFail() {
         val source = api {
-            if (it.url.toString() == album.detailUrl) it.reply(302, location = "/story/new/")
+            if (it.url.toString() == "$CATALOG_SERVICE/story/test/") it.reply(302, location = "/story/new/")
             else it.reply(html = "<amp-story><amp-img src='$photo'></amp-img></amp-story>")
         }
         assertEquals(listOf(photo), runBlocking { source.detail(album).photos })

@@ -15,6 +15,10 @@ keystore.properties
 signing.properties
 .env
 .env.*
+.dev.vars
+.dev.vars.*
+.wrangler/
+node_modules/
 /signing/
 *.apks
 *.idsig

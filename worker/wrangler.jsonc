@@ -1,0 +1,8 @@
+{
+  "name": "cosplay-viewer-android",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-10-12",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false }
+}

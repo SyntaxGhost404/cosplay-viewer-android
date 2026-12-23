@@ -127,7 +127,7 @@ fun OriginalMedia(
                 }
                 !loaded && !crop -> LoadingLine(Modifier.widthIn(max = 92.dp))
             }
-            if (manual) ManualLink(url) { manual = false }
+            if (manual) ManualLink(MediaTransport.external(url)) { manual = false }
         }
     }
 }

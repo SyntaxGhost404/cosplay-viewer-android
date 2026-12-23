@@ -1,8 +1,8 @@
 # Cosplay for Android
 
-A native Kotlin and Jetpack Compose client for Android 8.0 (API 26) and later. The app reads catalogs, album pages and video playlists directly from the source. All parsing, playback, bookmarks and downloads run on the device. No account, backend deployment, API token or service configuration is required.
+A native Kotlin and Jetpack Compose client for Android 8.0 (API 26) and later. The phone connects to the dedicated Android Cloudflare Worker for all catalog and media requests. The app parses the HTML, renders the interface, manages Saved and downloads, and plays video on the device.
 
-The source contains explicit adult content. The app asks for age confirmation before browsing. This repository contains code, fonts and synthetic test data. Live content requires internet access to `hentai-cosplay-xxx.com` and its media hosts.
+The source contains explicit adult content. The app asks for age confirmation before browsing. This repository includes the Android project, its Worker, fonts and synthetic test data. The APK uses the deployed Worker by default. Users need an internet connection and no Cloudflare credentials.
 
 ## Build from a fresh checkout
 
@@ -24,6 +24,24 @@ sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;36.0.0" "build
 On Windows use `gradlew.bat`. The included wrapper downloads Gradle 9.7.1 and verifies the distribution checksum. Initial dependency resolution needs network access. A system Gradle installation is unnecessary.
 
 The installable debug APK is `app/build/outputs/apk/debug/app-debug.apk`. To install on a device with USB debugging enabled, run `./gradlew :app:installDebug`.
+
+## Android Worker
+
+The app uses `https://cosplay-viewer-android.trinitymoin.workers.dev`. A normal Android build needs no server setup. The separate [Worker](worker/worker.mjs) has no database, bindings or dependency on another deployment.
+
+* `/v2/pages/` accepts a fixed set of feed, search, story, image and video paths. The Worker fetches the page from `hentai-cosplay-xxx.com` and follows only validated redirects. Kotlin reads titles, publication dates, full album lists and stream choices.
+* `/v1/` accepts original files on approved photo and video hosts. It streams the original bytes, preserves signed queries and byte ranges, and disables image transformations. The app uses the original URLs for identity and HLS resolution. Coil, Media3, downloads and manual media links all use the Worker for transport. A failed request never falls back to a direct source connection.
+* `/health` returns HTTP 204 and `X-Android-Service: 2`. Run the live test below to verify upstream access as well.
+
+To deploy your own instance, use Node.js 22 or newer and an account with Workers access. Review [the configuration](worker/wrangler.jsonc), then run these commands from the project root.
+
+```sh
+node --test worker/worker.test.mjs
+npx wrangler@4 login
+npx wrangler@4 deploy --config worker/wrangler.jsonc
+```
+
+If the hostname changes, update `ANDROID_SERVICE` in [MediaTransport.kt](app/src/main/java/dev/trinitymoin/cosplay/MediaTransport.kt) and rebuild. To update the existing service, deploy the Worker with the same name. Keep both path versions available to installed apps. GitHub Actions tests the Worker code and builds APKs. Deploying the Worker is a separate operation. Keep account tokens outside the repository and the APK.
 
 ## Using the app
 
@@ -95,7 +113,8 @@ GitHub Actions builds both APKs, runs unit tests, lint, emulator UI and playback
 | --- | --- |
 | `app/src/main/java/dev/trinitymoin/cosplay/` | Kotlin application and components |
 | `Catalog.kt`, `SourceApi.kt`, `SourceHtml.kt`, `Originals.kt` | Canonical links, requests, HTML parsing, publication dates and original media URLs |
-| `MediaTransport.kt`, `OriginalMedia.kt`, `OriginalStream.kt` | Direct HTTPS, image decoding through Coil and HLS selection through Media3 |
+| `MediaTransport.kt`, `OriginalMedia.kt`, `OriginalStream.kt` | Worker routing, image decoding through Coil and HLS selection through Media3 |
+| `worker/` | Android catalog and media service, deployment configuration and Node.js tests |
 | `ViewerModel.kt`, `Library.kt`, `SavedFiles.kt` | Screen state, on-device preferences and bookmark import and export |
 | `Download*.kt` | Job scheduling, transfer validation, ZIP packaging and file publication |
 | `app/src/main/res/` and `app/src/main/assets/` | Icons, themes, bundled fonts and license |
@@ -106,7 +125,7 @@ GitHub Actions builds both APKs, runs unit tests, lint, emulator UI and playback
 
 * **SDK location missing**. Set `ANDROID_HOME` or set `sdk.dir` in a local `local.properties` file. Update the SDK command line tools if the minor platform version is unavailable.
 * **App not installed**. Check package and certificate compatibility. Keep Saved backed up before removing any installation.
-* **HTTP 403 or 429**. The source or its media host refused or limited the request. Try again later. Source availability can vary by network.
+* **HTTP 403 or 429**. Check that the Worker is reachable. If its upstream refused or limited access, wait and retry. The phone needs access only to the Worker.
 * **Page unreadable**. Run the live check to distinguish a source markup change from an offline build issue. Parser fixtures in `SourceHtmlTest.kt` cover the expected structure.
 
 Code is distributed under the [MIT license](LICENSE). The [Manrope font license](app/src/main/assets/licenses/Manrope.txt) is bundled with the app.
