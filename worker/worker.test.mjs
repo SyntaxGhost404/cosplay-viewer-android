@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { deliver, validPage } from './worker.mjs';
+import worker, { deliver, validPage } from './worker.mjs';
 
 const page = '/v2/pages';
 const host = 'https://hentai-cosplay-xxx.com';
@@ -8,6 +8,18 @@ const image = 'static17.hentai-cosplay-xxx.com/upload/20261218/452/461891/1.webp
 const video = 'video17.videos-uploader.com/video/2026/1222/AbC/';
 const request = (path, init) => new Request('https://android.example' + path, init);
 const html = () => new Response('<p>test</p>', { headers: { 'content-type': 'text/html; charset=UTF-8', 'Set-Cookie': 'test=value' } });
+
+test('health identifies the deployed commit and cannot be cached', async () => {
+  const revision = 'a'.repeat(40);
+  for (const method of ['GET', 'HEAD']) {
+    const response = await worker.fetch(request('/health', { method }), { ANDROID_REVISION: revision });
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.get('X-Android-Service'), '2');
+    assert.equal(response.headers.get('X-Android-Revision'), revision);
+    assert.equal(response.headers.get('Cache-Control'), 'no-store');
+  }
+  assert.equal((await worker.fetch(request('/health'))).headers.has('X-Android-Revision'), false);
+});
 
 test('supports every ranking, pagination, encoded queries and detail route', async () => {
   const paths = ['search', 'ranking', 'ranking-download', 'ranking-like', 'ranking-bookmark', 'recently',

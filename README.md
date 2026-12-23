@@ -27,11 +27,19 @@ The installable debug APK is `app/build/outputs/apk/debug/app-debug.apk`. To ins
 
 ## Android Worker
 
-The app uses `https://cosplay-viewer-android.trinitymoin.workers.dev`. A normal Android build needs no server setup. The separate [Worker](worker/worker.mjs) has no database, bindings or dependency on another deployment.
+The app uses `https://cosplay-viewer-android.trinitymoin.workers.dev`. A normal Android build needs no server setup. The separate [Worker](worker/worker.mjs) requires no database or separate service.
 
 * `/v2/pages/` accepts a fixed set of feed, search, story, image and video paths. The Worker fetches the page from `hentai-cosplay-xxx.com` and follows only validated redirects. Kotlin reads titles, publication dates, full album lists and stream choices.
 * `/v1/` accepts original files on approved photo and video hosts. It streams the original bytes, preserves signed queries and byte ranges, and disables image transformations. The app uses the original URLs for identity and HLS resolution. Coil, Media3, downloads and manual media links all use the Worker for transport. A failed request never falls back to a direct source connection.
-* `/health` returns HTTP 204 and `X-Android-Service: 2`. Run the live test below to verify upstream access as well.
+* `/health` returns HTTP 204 and `X-Android-Service: 2`. After a GitHub deployment, `X-Android-Revision` identifies the live commit. Run the live test below to verify upstream access as well.
+
+### Automatic deployment
+
+Every push to `main` triggers [Deploy Android Worker](.github/workflows/worker.yml). It tests the Worker, deploys the current main commit with Wrangler and verifies the commit at [the health endpoint](https://cosplay-viewer-android.trinitymoin.workers.dev/health). Deployments run one at a time. Superseded commits are skipped so an older run cannot roll production back. Pull requests never deploy. The Android build runs independently.
+
+Set `CLOUDFLARE_API_TOKEN` in the repository's GitHub Actions secrets with Workers Scripts edit access for the target account. Only the deployment step receives the secret. No token is bundled with the app. If a deployment fails, check the workflow log and rerun the job for the current commit after fixing the cause.
+
+### Manual setup
 
 To deploy your own instance, use Node.js 22 or newer and an account with Workers access. Review [the configuration](worker/wrangler.jsonc), then run these commands from the project root.
 
@@ -41,7 +49,7 @@ npx wrangler@4 login
 npx wrangler@4 deploy --config worker/wrangler.jsonc
 ```
 
-If the hostname changes, update `ANDROID_SERVICE` in [MediaTransport.kt](app/src/main/java/dev/trinitymoin/cosplay/MediaTransport.kt) and rebuild. To update the existing service, deploy the Worker with the same name. Keep both path versions available to installed apps. GitHub Actions tests the Worker code and builds APKs. Deploying the Worker is a separate operation. Keep account tokens outside the repository and the APK.
+If the hostname changes, update `ANDROID_SERVICE` in [MediaTransport.kt](app/src/main/java/dev/trinitymoin/cosplay/MediaTransport.kt) and rebuild. To update the existing service, deploy the Worker with the same name. Keep both path versions available to installed apps. For another deployment, update the workflow's health URL to match. Keep account tokens outside the repository and the APK.
 
 ## Using the app
 

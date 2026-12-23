@@ -123,11 +123,13 @@ async function catalog(request, path, load) {
   return refuse(502, 'redirect');
 }
 
-export async function deliver(request, load = fetch) {
+export async function deliver(request, load = fetch, revision) {
   const url = new URL(request.url);
   if (!['GET', 'HEAD'].includes(request.method)) return refuse(405, 'method', { Allow: 'GET, HEAD' });
   if (url.pathname === '/health' && !url.search) {
-    return new Response(null, { status: 204, headers: { ...common, 'X-Android-Service': '2', 'Cache-Control': 'no-store' } });
+    const headers = { ...common, 'X-Android-Service': '2', 'Cache-Control': 'no-store' };
+    if (revision) headers['X-Android-Revision'] = revision;
+    return new Response(null, { status: 204, headers });
   }
   if (url.pathname.startsWith('/v2/pages/') && !url.search) {
     return catalog(request, url.pathname.slice('/v2/pages'.length), load);
@@ -180,4 +182,4 @@ export async function deliver(request, load = fetch) {
   return new Response(status === 304 || request.method === 'HEAD' ? null : upstream.body, { status, headers: output });
 }
 
-export default { fetch: request => deliver(request) };
+export default { fetch: (request, env) => deliver(request, fetch, env?.ANDROID_REVISION) };

@@ -1,0 +1,68 @@
+name: Deploy Android Worker
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# Finish an in-flight rollout before starting the next one.
+concurrency:
+  group: cosplay-viewer-android-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Test Android Worker
+        run: node --test worker/worker.test.mjs
+      - name: Install Wrangler
+        run: npm install --prefix "$RUNNER_TEMP/cloudflare" --no-fund --no-audit --no-save wrangler@4.177.0
+      - name: Check for a newer main commit
+        id: head
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping a superseded commit. The current main commit is $tip."
+          fi
+      - name: Deploy cosplay-viewer-android
+        if: steps.head.outputs.current == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          : "${CLOUDFLARE_API_TOKEN:?Set the CLOUDFLARE_API_TOKEN repository secret}"
+          "$RUNNER_TEMP/cloudflare/node_modules/.bin/wrangler" deploy \
+            --config worker/wrangler.jsonc \
+            --var "ANDROID_REVISION:$GITHUB_SHA" \
+            --message "GitHub main $GITHUB_SHA"
+      - name: Verify live commit
+        if: steps.head.outputs.current == 'true'
+        run: |
+          url=https://cosplay-viewer-android.trinitymoin.workers.dev/health
+          for attempt in {1..12}; do
+            headers=$(curl -fsSI --max-time 10 "$url" | tr -d '\r') || headers=''
+            if grep -Eiq '^HTTP/[^ ]+ 204( |$)' <<< "$headers" &&
+               grep -Fixq 'x-android-service: 2' <<< "${headers,,}" &&
+               grep -Fixq "x-android-revision: $GITHUB_SHA" <<< "${headers,,}"; then
+              echo "Verified $GITHUB_SHA on $url" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::The production Worker did not report $GITHUB_SHA. Check its deployment and /health."
+          exit 1
